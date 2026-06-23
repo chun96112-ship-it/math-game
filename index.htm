@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>蠟筆小新：因倍數大作戰</title>
+    <style>
+		:root {
+			--bg-color: #fceea7;  
+			--main-color: #ff4757;  
+			--accent-color: #3498db;  
+			--wall-color: #2f3542;
+		}
+
+		/* 1. 全域尺寸控制，嚴格鎖定螢幕高 */
+		html, body {
+			margin: 0;
+			padding: 0;
+			width: 100%;
+			height: 100%;
+			overflow: hidden; 
+		}
+
+		body {
+			font-family: 'Comic Sans MS', '微軟正黑體', sans-serif;
+			background-color: var(--bg-color);
+			background-image: radial-gradient(#fab1a0 20%, transparent 20%);
+			background-size: 30px 30px;
+			
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center; /* 所有元件完美居中 */
+			box-sizing: border-box;
+			padding: 8px; /* 縮小網頁內距，擠出更多空間給遊戲 */
+			gap: 12px;    /* 縮小三大區塊的間距 */
+		}
+
+		/* 2. 頂部狀態列（再度放大） */
+		#game-ui {
+			width: 100%;
+			max-width: 550px; /* 配合迷宮同步放大 */
+			padding: 12px;
+			box-sizing: border-box;
+			background: #fff;
+			border-radius: 18px;
+			border: 5px solid var(--main-color);
+			box-shadow: 5px 5px 0 rgba(0,0,0,0.1);
+			display: flex;
+			flex-direction: column;
+			gap: 8px;
+		}
+
+		.status-row {
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			font-weight: bold;
+			font-size: 1.25rem; /* 字體再放大 */
+		}
+
+		.hp-container {
+			flex-grow: 1;
+			background: #dfe6e9;
+			height: 24px; /* 血條再加粗 */
+			border-radius: 12px;
+			margin: 0 10px;
+			overflow: hidden;
+			border: 2.5px solid #636e72;
+		}
+
+		.hp-bar {
+			height: 100%;
+			background: linear-gradient(90deg, #ff6b81, #ff4757);
+			width: 100%;
+		}
+
+		.badge {
+			background: var(--accent-color);
+			color: white;
+			padding: 5px 14px;
+			border-radius: 14px;
+			font-size: 1.05rem; /* 標籤字體再放大 */
+		}
+
+		/* 3. 🎯 迷宮容器（挑戰螢幕極限放大） */
+		#canvas-container {
+			position: relative;
+			box-shadow: 8px 8px 0 rgba(0,0,0,0.1);
+			border-radius: 15px;
+			background-color: #fff;
+			border: 6px solid var(--wall-color);
+			box-sizing: border-box;
+			
+			/* 🚀 極大化魔法公式：吃滿 98% 寬度或 58% 的高度，最大直衝 550px */
+			width: min(98vw, 58vh, 550px);
+			height: min(98vw, 58vh, 550px);
+			
+			margin: 0 auto;
+		}
+
+		/* 4. 畫布填滿 */
+		canvas {
+			position: absolute;
+			top: 0;
+			left: 0;
+			width: 100%;
+			height: 100%;
+			display: block;
+			border-radius: 10px;
+		}
+
+		#effects-canvas {
+			pointer-events: none; 
+			z-index: 20;
+		}
+
+		/* 5. 底部方向鍵區塊（🚀 關鍵改動：改成一字型扁平化排版，釋放垂直高度） */
+		#controls {
+			display: none;  
+			/* 改成一字排開，不用上下重疊，極省高度空間 */
+			grid-template-areas: "left up down right"; 
+			gap: 15px; 
+			justify-content: center;
+			width: 100%;
+			max-width: 550px;
+		}
+
+		.control-btn {
+			width: 65px;  /* 按鈕維持好按的大尺寸 */
+			height: 65px;
+			background: #fff;
+			border-radius: 50%;
+			border: 4.5px solid var(--main-color);
+			box-shadow: 0 5px 0 #c0392b;
+			font-size: 28px; 
+			display: flex; 
+			align-items: center; 
+			justify-content: center;
+			cursor: pointer;
+		}
+
+		@media (max-width: 768px) { 
+			#controls { display: grid; } 
+		}
+
+		/* 6. 彈出對戰視窗 */
+		.modal {
+			position: fixed;
+			top: 50%; left: 50%;
+			transform: translate(-50%, -50%);
+			background: #fff;
+			padding: 25px;
+			border-radius: 25px;
+			border: 5px solid var(--main-color);
+			box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+			text-align: center;
+			width: 85%; 
+			max-width: 350px;
+			display: none; 
+			z-index: 100;
+		}
+
+		#monster-canvas {
+			margin: 0 auto 12px auto;
+			display: block;
+			width: 110px;
+			height: 110px;
+		}
+
+		.option-btn {
+			background: #ffeaa7;
+			border: 3px solid #e17055;
+			color: #d63031;
+			padding: 14px;
+			width: 100%;
+			margin-bottom: 10px;
+			border-radius: 14px;
+			font-weight: bold;
+			font-size: 1.2rem;
+			cursor: pointer;
+		}
+
+		.overlay {
+			position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+			background: rgba(45, 52, 54, 0.9);
+			display: none;
+			flex-direction: column;
+			justify-content: center;
+			align-items: center;
+			z-index: 200;
+			color: white;
+		}
+
+		.shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+		@keyframes shake {
+			10%, 90% { transform: translate3d(-4px, 0, 0); }
+			20%, 80% { transform: translate3d(8px, 0, 0); }
+			30%, 50%, 70% { transform: translate3d(-1.5px, 0, 0); }
+		}
+
+		.float-text {
+			position: absolute;
+			font-weight: 900;
+			font-size: 1.5rem;
+			pointer-events: none;
+			animation: floatUp 1.2s forwards;
+			z-index: 50;
+		}
+		@keyframes floatUp { 
+			0% { transform: translateY(0) scale(1); opacity: 1; }
+			100% { transform: translateY(-60px) scale(1.2); opacity: 0; }
+		}
+    </style>
+</head>
+<body>
+
+    <div id="game-ui">
+        <div class="status-row">
+            <span class="badge">⚡ 動感能量: <span id="power-display">0</span></span>
+            <span class="badge">🚩 關卡 <span id="level-display">1</span></span>
+        </div>
+        <div style="display:flex; align-items:center;">
+            <span style="font-size:1.5rem; margin-right:5px;">❤️</span>
+            <div class="hp-container">
+                <div class="hp-bar" id="hp-bar"></div>
+            </div>
+        </div>
+        <div style="font-size:0.9rem; color:#636e72; text-align:center; margin-top:5px; font-weight:bold;">
+            打倒青椒累積能量，能量越高能開越多門 (不會消耗)！
+        </div>
+    </div>
+
+    <div id="canvas-container">
+        <canvas id="gameCanvas"></canvas>
+        <canvas id="effectsCanvas"></canvas>
+    </div>
+
+    <div id="controls">
+        <button class="control-btn" style="grid-area: up;" id="btn-up">👆</button>
+        <button class="control-btn" style="grid-area: left;" id="btn-left">👈</button>
+        <button class="control-btn" style="grid-area: down;" id="btn-down">👇</button>
+        <button class="control-btn" style="grid-area: right;" id="btn-right">👉</button>
+    </div>
+
+    <div id="battle-modal" class="modal">
+        <canvas id="monster-canvas" width="100" height="100"></canvas>
+        <h2>噁心的青椒出現了！</h2>
+        <p id="q-text" style="font-size:1.3rem; font-weight:bold; color:#2d3436; margin-bottom:20px;">題目...</p>
+        <div id="options-area"></div>
+    </div>
+
+    <div id="msg-modal" class="modal">
+        <h2 id="msg-title"></h2>
+        <p id="msg-body" style="font-size:1.1rem; line-height:1.6;"></p>
+        <button class="option-btn" onclick="closeMsg()">好喔！</button>
+    </div>
+
+    <div id="fullscreen-overlay" class="overlay">
+        <h1 id="overlay-title" style="font-size:3rem; margin-bottom:10px; text-shadow: 0 5px 0 #000;"></h1>
+        <div id="overlay-content" style="font-size:1.5rem; margin-bottom:30px;"></div>
+        <button class="option-btn" style="width:220px; font-size:1.5rem;" onclick="handleOverlayAction()">繼續冒險</button>
+    </div>
+
+<script>
+    const TILE_SIZE = 40;
+    const MAZE_W = 15;
+    const MAZE_H = 15;
+
+    const PATH = 0;
+    const WALL = 1;
+    const MONSTER = 2; 
+    const DOOR = 3;    
+    const HEAL = 4;    
+
+    let maze = [];
+    let doors = {}; 
+    let monsters = {}; 
+    
+    let player = { x: 1, y: 1 };
+    let goal = { x: MAZE_W-2, y: MAZE_H-2 };
+    
+    let hp = 100;
+    const MAX_HP = 100;
+    let power = 0;
+    let level = 1;
+    let isFrozen = false;
+    let currentEncounter = null;
+    let particles = [];
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const effCanvas = document.getElementById('effectsCanvas');
+    const effCtx = effCanvas.getContext('2d');
+    
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function init() {
+        canvas.width = MAZE_W * TILE_SIZE;
+        canvas.height = MAZE_H * TILE_SIZE;
+        effCanvas.width = canvas.width;
+        effCanvas.height = canvas.height;
+
+        const mCanvas = document.getElementById('monster-canvas');
+        const mCtx = mCanvas.getContext('2d');
+        // 修正：調整青椒渲染大小參數 (從 80 調小至 60)，讓它精準收納在視窗內
+        drawGreenPepper(mCtx, 50, 50, 60);
+
+        bindControls();
+        startGame();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function startGame() {
+        level = 1;
+        hp = 100;
+        power = 0; 
+        startLevel();
+    }
+
+    function startLevel() {
+        generateMaze();
+        player = { x: 1, y: 1 };
+        goal = { x: MAZE_W-2, y: MAZE_H-2 };
+        
+        maze[1][1] = PATH;
+        maze[goal.y][goal.x] = PATH;
+
+        updateUI();
+        draw();
+        closeOverlay();
+        isFrozen = false;
+    }
+
+    function generateMaze() {
+        maze = [];
+        doors = {};
+        monsters = {};
+        for(let y=0; y<MAZE_H; y++) {
+            maze[y] = [];
+            for(let x=0; x<MAZE_W; x++) maze[y][x] = WALL;
+        }
+
+        let stack = [{x:1, y:1}];
+        maze[1][1] = PATH;
+        
+        while(stack.length > 0) {
+            let cur = stack[stack.length-1];
+            let neighbors = [];
+            [[0,-2],[0,2],[-2,0],[2,0]].forEach(d => {
+                let nx = cur.x + d[0], ny = cur.y + d[1];
+                if(nx>0 && nx<MAZE_W-1 && ny>0 && ny<MAZE_H-1 && maze[ny][nx] == WALL) {
+                    neighbors.push({x:nx, y:ny, dx:d[0]/2, dy:d[1]/2});
+                }
+            });
+
+            if(neighbors.length > 0) {
+                let next = neighbors[Math.floor(Math.random()*neighbors.length)];
+                maze[next.y][next.x] = PATH;
+                maze[cur.y+next.dy][cur.x+next.dx] = PATH;
+                stack.push({x:next.x, y:next.y});
+            } else {
+                stack.pop();
+            }
+        }
+
+        let possibleDoors = [];
+        for(let y=1; y<MAZE_H-1; y++) {
+            for(let x=1; x<MAZE_W-1; x++) {
+                if(maze[y][x] === WALL) {
+                    let vertical = maze[y-1][x] === PATH && maze[y+1][x] === PATH;
+                    let horizontal = maze[y][x-1] === PATH && maze[y][x+1] === PATH;
+                    if(vertical || horizontal) possibleDoors.push({x:x, y:y});
+                }
+            }
+        }
+        possibleDoors.sort(() => Math.random() - 0.5);
+        let doorCount = 5 + Math.floor(level/2);
+        for(let i=0; i<Math.min(doorCount, possibleDoors.length); i++) {
+            let d = possibleDoors[i];
+            maze[d.y][d.x] = DOOR;
+            let cost = (Math.floor(Math.random() * 4) + 1) * 100 + ((level-1)*50); 
+            doors[`${d.x},${d.y}`] = cost;
+        }
+
+        placeEntity(MONSTER, 6 + level, (x, y) => {
+            monsters[`${x},${y}`] = Math.floor(Math.random() * 3 + 2) * 50; 
+        });
+
+        placeEntity(HEAL, 3 + Math.floor(Math.random()*2), null);
+    }
+
+    function placeEntity(type, count, callback) {
+        let attempts = 0;
+        let placed = 0;
+        while(placed < count && attempts < 200) {
+            let rx = Math.floor(Math.random()*(MAZE_W-2))+1;
+            let ry = Math.floor(Math.random()*(MAZE_H-2))+1;
+            
+            if(maze[ry][rx] === PATH && !(rx==1&&ry==1) && !(rx==goal.x&&ry==goal.y)) {
+                maze[ry][rx] = type;
+                if(callback) callback(rx, ry);
+                placed++;
+            }
+            attempts++;
+        }
+    }
+
+    function draw() {
+        ctx.fillStyle = '#fceea7';
+        ctx.fillRect(0,0,canvas.width, canvas.height);
+
+        for(let y=0; y<MAZE_H; y++) {
+            for(let x=0; x<MAZE_W; x++) {
+                let px = x*TILE_SIZE, py = y*TILE_SIZE;
+                let type = maze[y][x];
+                let cx = px + TILE_SIZE/2;
+                let cy = py + TILE_SIZE/2;
+
+                if(type === WALL) {
+                    ctx.fillStyle = '#2f3542';
+                    ctx.beginPath();
+                    ctx.roundRect(px, py, TILE_SIZE, TILE_SIZE, 4);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#57606f';
+                    ctx.beginPath();
+                    ctx.roundRect(px+5, py+5, TILE_SIZE-10, TILE_SIZE-10, 2);
+                    ctx.fill();
+                } else {
+                    ctx.fillStyle = (x+y)%2===0 ? '#fff5c4' : '#ffefb0';
+                    ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+                }
+
+                if(type === MONSTER) {
+                    drawGreenPepper(ctx, cx, cy, TILE_SIZE*0.8);
+                } else if(type === DOOR) {
+                    drawDoor(ctx, cx, cy, TILE_SIZE, doors[`${x},${y}`]);
+                } else if(type === HEAL) {
+                    drawChocobi(ctx, cx, cy, TILE_SIZE*0.7);
+                }
+            }
+        }
+
+        drawCookie(ctx, goal.x*TILE_SIZE + TILE_SIZE/2, goal.y*TILE_SIZE + TILE_SIZE/2, TILE_SIZE*0.8);
+        drawShinChan(ctx, player.x*TILE_SIZE + TILE_SIZE/2, player.y*TILE_SIZE + TILE_SIZE/2, TILE_SIZE*0.8);
+    }
+
+    function drawShinChan(ctx, x, y, size) {
+        ctx.save();
+        ctx.translate(x, y);
+        let s = size/100; 
+        ctx.scale(s, s);
+
+        ctx.fillStyle = '#ffdfc4'; 
+        ctx.beginPath();
+        ctx.ellipse(0, -10, 35, 30, 0, 0, Math.PI*2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-25, -25); ctx.quadraticCurveTo(0, -35, 25, -25);
+        ctx.stroke();
+
+        ctx.fillStyle = 'black';
+        ctx.beginPath(); ctx.arc(-15, -10, 4, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(15, -10, 4, 0, Math.PI*2); ctx.fill();
+
+        ctx.fillStyle = '#ff4757';
+        ctx.beginPath();
+        ctx.roundRect(-25, 15, 50, 30, 5);
+        ctx.fill();
+
+        ctx.fillStyle = '#f1c40f';
+        ctx.beginPath();
+        ctx.rect(-25, 40, 50, 15);
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    function drawGreenPepper(ctx, x, y, size) {
+        ctx.save();
+        ctx.translate(x, y);
+        let s = size/100;
+        ctx.scale(s, s);
+
+        ctx.fillStyle = '#2ecc71';
+        ctx.strokeStyle = '#27ae60';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-20, -30);
+        ctx.bezierCurveTo(-40, -10, -30, 40, 0, 50);
+        ctx.bezierCurveTo(30, 40, 40, -10, 20, -30);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#27ae60';
+        ctx.beginPath();
+        ctx.rect(-5, -45, 10, 15);
+        ctx.fill();
+
+        ctx.fillStyle = 'black';
+        ctx.beginPath(); ctx.arc(-10, 0, 3, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(10, 0, 3, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-10, 20); ctx.quadraticCurveTo(0, 10, 10, 20); ctx.stroke();
+
+        ctx.restore();
+    }
+
+    function drawChocobi(ctx, x, y, size) {
+        ctx.save();
+        ctx.translate(x, y);
+        let s = size/100;
+        ctx.scale(s, s);
+
+        ctx.fillStyle = '#fd79a8';
+        ctx.strokeStyle = '#e84393';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.rect(-25, -35, 50, 70);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffeaa7';
+        ctx.beginPath();
+        for(let i=0; i<5; i++) {
+            ctx.lineTo(Math.cos((18+i*72)/180*Math.PI)*15, -Math.sin((18+i*72)/180*Math.PI)*15);
+            ctx.lineTo(Math.cos((54+i*72)/180*Math.PI)*7, -Math.sin((54+i*72)/180*Math.PI)*7);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+    }
+
+    function drawDoor(ctx, x, y, size, cost) {
+        ctx.save();
+        ctx.translate(x, y);
+        
+        ctx.fillStyle = '#a29bfe';
+        ctx.fillRect(-size/2+2, -size/2+2, size-4, size-4);
+        
+        ctx.fillStyle = '#ffeaa7';
+        ctx.beginPath(); ctx.arc(10, 0, 3, 0, Math.PI*2); ctx.fill();
+
+        ctx.fillStyle = 'white';
+        ctx.font = 'bold 10px Arial';
+        ctx.textAlign = 'center';
+        ctx.strokeStyle = 'black';
+        ctx.lineWidth = 2;
+        ctx.strokeText(cost, 0, 10);
+        ctx.fillText(cost, 0, 10);
+        
+        ctx.restore();
+    }
+
+    function drawCookie(ctx, x, y, size) {
+        ctx.save();
+        ctx.translate(x, y);
+        let s = size/100;
+        ctx.scale(s, s);
+
+        ctx.fillStyle = '#d35400';
+        ctx.beginPath(); ctx.arc(0, 0, 35, 0, Math.PI*2); ctx.fill();
+        
+        ctx.fillStyle = '#f39c12';
+        ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI*2); ctx.fill();
+        
+        ctx.fillStyle = '#5d4037';
+        ctx.beginPath(); ctx.arc(-10, -10, 4, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(10, 5, 4, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(-5, 15, 4, 0, Math.PI*2); ctx.fill();
+
+        ctx.restore();
+    }
+
+    function move(dx, dy) {
+        if(isFrozen) return;
+
+        let nx = player.x + dx;
+        let ny = player.y + dy;
+
+        if(nx<0||nx>=MAZE_W||ny<0||ny>=MAZE_H) return;
+
+        let cell = maze[ny][nx];
+
+        if(cell === WALL) {
+            playSound('bump');
+            return;
+        }
+
+        if(cell === DOOR) {
+            let cost = doors[`${nx},${ny}`];
+            if(power >= cost) {
+                maze[ny][nx] = PATH;
+                delete doors[`${nx},${ny}`];
+                playSound('open');
+                showFloatText(`開啟!`, nx, ny, '#fff');
+                updateUI();
+                player.x = nx; player.y = ny;
+                draw();
+            } else {
+                playSound('bump');
+                showMsg("能量不足！", `這扇門需要等級 ${cost}，\n你現在只有 ${power}。\n快去打青椒！`);
+                document.getElementById('canvas-container').classList.remove('shake');
+                void document.getElementById('canvas-container').offsetWidth;
+                document.getElementById('canvas-container').classList.add('shake');
+            }
+            return;
+        }
+
+        if(cell === HEAL) {
+            let healAmount = 20;
+            hp = Math.min(MAX_HP, hp + healAmount);
+            maze[ny][nx] = PATH; 
+            playSound('heal');
+            showFloatText(`+${healAmount} HP`, nx, ny, '#ff7675');
+            updateUI();
+            player.x = nx; player.y = ny;
+            draw();
+            return;
+        }
+
+        if(cell === MONSTER) {
+            currentEncounter = {x:nx, y:ny, reward: monsters[`${nx},${ny}`]};
+            startBattle();
+            return;
+        }
+
+        player.x = nx; player.y = ny;
+        draw();
+
+        if(player.x === goal.x && player.y === goal.y) {
+            playSound('win');
+            fireworks();
+            showOverlay('WIN', `太棒了！吃到小餅乾了！`);
+        }
+    }
+
+    function startBattle() {
+        isFrozen = true;
+        let modal = document.getElementById('battle-modal');
+        let qText = document.getElementById('q-text');
+        let optArea = document.getElementById('options-area');
+        
+        optArea.innerHTML = '';
+        
+        let isMultiple = Math.random() > 0.5;
+        let q, ans, opts = [];
+        
+        if(isMultiple) {
+            let base = Math.floor(Math.random()*8)+2;
+            ans = base * (Math.floor(Math.random()*5)+2);
+            q = `誰是 ${base} 的倍數？`;
+            opts.push(ans);
+            while(opts.length<3) {
+                let w = base * (Math.floor(Math.random()*5)+1) + (Math.floor(Math.random()*(base-1))+1);
+                if(opts.indexOf(w)===-1) opts.push(w);
+            }
+        } else {
+            ans = Math.floor(Math.random()*8)+2;
+            let mult = ans * (Math.floor(Math.random()*4)+2);
+            q = `誰是 ${mult} 的因數？`;
+            opts.push(ans);
+            while(opts.length<3) {
+                let w = ans + Math.floor(Math.random()*10)+1;
+                if(mult%w!==0 && opts.indexOf(w)===-1) opts.push(w);
+            }
+        }
+        
+        opts.sort(()=>Math.random()-0.5);
+
+        qText.innerText = q;
+        opts.forEach(opt => {
+            let btn = document.createElement('button');
+            btn.className = 'option-btn';
+            btn.innerText = opt;
+            btn.onclick = () => answerBattle(opt === ans);
+            optArea.appendChild(btn);
+        });
+
+        modal.style.display = 'block';
+    }
+
+    function answerBattle(isCorrect) {
+        document.getElementById('battle-modal').style.display = 'none';
+        isFrozen = false;
+        
+        if(isCorrect) {
+            playSound('correct');
+            maze[currentEncounter.y][currentEncounter.x] = PATH;
+            delete monsters[`${currentEncounter.x},${currentEncounter.y}`];
+            
+            let gain = currentEncounter.reward;
+            power += gain;
+            showFloatText(`+${gain} 能量`, currentEncounter.x, currentEncounter.y, '#f1c40f');
+            
+            player.x = currentEncounter.x;
+            player.y = currentEncounter.y;
+        } else {
+            playSound('wrong');
+            let dmg = 25;
+            hp -= dmg;
+            showFloatText(`-${dmg} HP`, player.x, player.y, 'red');
+            document.getElementById('canvas-container').classList.add('shake');
+            setTimeout(()=>document.getElementById('canvas-container').classList.remove('shake'), 500);
+            
+            if(hp <= 0) {
+                showOverlay('LOSE', '被青椒打敗了...嗚嗚嗚');
+            }
+        }
+        updateUI();
+        draw();
+    }
+
+    function updateUI() {
+        document.getElementById('level-display').innerText = level;
+        document.getElementById('power-display').innerText = power;
+        let bar = document.getElementById('hp-bar');
+        bar.style.width = hp + '%';
+        if(hp < 30) bar.style.background = '#ff4757';
+        else bar.style.background = 'linear-gradient(90deg, #ff6b81, #ff4757)';
+    }
+
+    function showFloatText(text, x, y, color) {
+        let div = document.createElement('div');
+        div.className = 'float-text';
+        div.innerText = text;
+        div.style.color = color;
+        div.style.textShadow = '2px 2px 0 #000';
+        let rect = canvas.getBoundingClientRect();
+        div.style.left = (rect.left + x*TILE_SIZE) + 'px';
+        div.style.top = (rect.top + y*TILE_SIZE) + 'px';
+        document.body.appendChild(div);
+        setTimeout(()=>div.remove(), 1200);
+    }
+
+    function showMsg(title, body) {
+        isFrozen = true;
+        document.getElementById('msg-title').innerText = title;
+        document.getElementById('msg-body').innerText = body;
+        document.getElementById('msg-modal').style.display = 'block';
+    }
+    
+    function closeMsg() {
+        document.getElementById('msg-modal').style.display = 'none';
+        isFrozen = false;
+    }
+
+    function showOverlay(type, text) {
+        isFrozen = true;
+        let ov = document.getElementById('fullscreen-overlay');
+        ov.style.display = 'flex';
+        document.getElementById('overlay-content').innerText = text;
+        let title = document.getElementById('overlay-title');
+        
+        if(type === 'WIN') {
+            title.innerText = '🎉 過關了！';
+            title.style.color = '#f1c40f';
+            window.overlayAction = 'WIN';
+        } else {
+            title.innerText = '😭 失敗了';
+            title.style.color = '#ff6b81';
+            window.overlayAction = 'LOSE';
+        }
+    }
+
+    window.handleOverlayAction = function() {
+        if(window.overlayAction === 'WIN') {
+            level++;
+            startLevel();
+        } else {
+            startGame(); 
+        }
+    }
+    
+    function closeOverlay() {
+        document.getElementById('fullscreen-overlay').style.display = 'none';
+    }
+
+    function fireworks() {
+        for(let i=0; i<80; i++) {
+            particles.push({
+                x: canvas.width/2, y: canvas.height/2,
+                vx: (Math.random()-0.5)*15, vy: (Math.random()-0.5)*15,
+                color: `hsl(${Math.random()*360}, 100%, 60%)`,
+                life: 1.0
+            });
+        }
+    }
+
+    function gameLoop() {
+        effCtx.clearRect(0,0,effCanvas.width, effCanvas.height);
+        for(let i=particles.length-1; i>=0; i--) {
+            let p = particles[i];
+            p.x += p.vx; p.y += p.vy;
+            p.vy += 0.2;
+            p.life -= 0.02;
+            effCtx.fillStyle = p.color;
+            effCtx.globalAlpha = p.life;
+            effCtx.beginPath();
+            effCtx.arc(p.x, p.y, 5, 0, Math.PI*2);
+            effCtx.fill();
+            if(p.life <= 0) particles.splice(i,1);
+        }
+        effCtx.globalAlpha = 1.0;
+        requestAnimationFrame(gameLoop);
+    }
+
+    function playSound(type) {
+        if(audioCtx.state === 'suspended') audioCtx.resume();
+        let osc = audioCtx.createOscillator();
+        let gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        let now = audioCtx.currentTime;
+        
+        if(type === 'bump') {
+            osc.type = 'square'; osc.frequency.value = 100;
+            gain.gain.exponentialRampToValueAtTime(0.01, now+0.1);
+            osc.start(now); osc.stop(now+0.1);
+        } else if(type === 'correct') {
+            osc.type = 'sine'; 
+            osc.frequency.setValueAtTime(600, now);
+            osc.frequency.linearRampToValueAtTime(1200, now+0.1);
+            gain.gain.exponentialRampToValueAtTime(0.01, now+0.3);
+            osc.start(now); osc.stop(now+0.3);
+        } else if(type === 'heal') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(400, now);
+            osc.frequency.linearRampToValueAtTime(800, now+0.2);
+            gain.gain.exponentialRampToValueAtTime(0.01, now+0.4);
+            osc.start(now); osc.stop(now+0.4);
+        } else if(type === 'open') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(300, now);
+            osc.frequency.linearRampToValueAtTime(600, now+0.2);
+            gain.gain.exponentialRampToValueAtTime(0.01, now+0.5);
+            osc.start(now); osc.stop(now+0.5);
+        } else if(type === 'win') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(523, now);
+            osc.frequency.setValueAtTime(659, now+0.1);
+            osc.frequency.setValueAtTime(783, now+0.2);
+            gain.gain.linearRampToValueAtTime(0, now+0.6);
+            osc.start(now); osc.stop(now+0.6);
+        } else if(type === 'wrong') {
+            osc.type = 'sawtooth'; osc.frequency.value = 150;
+            gain.gain.linearRampToValueAtTime(0, now+0.3);
+            osc.start(now); osc.stop(now+0.3);
+        }
+    }
+
+    function bindControls() {
+        window.addEventListener('keydown', e => {
+            if(e.key==='ArrowUp') move(0,-1);
+            if(e.key==='ArrowDown') move(0,1);
+            if(e.key==='ArrowLeft') move(-1,0);
+            if(e.key==='ArrowRight') move(1,0);
+        });
+        const btnMap = { 'btn-up':[0,-1], 'btn-down':[0,1], 'btn-left':[-1,0], 'btn-right':[1,0] };
+        for(let id in btnMap) {
+            let btn = document.getElementById(id);
+            if(btn) {
+                btn.addEventListener('touchstart', (e)=>{ e.preventDefault(); move(...btnMap[id]); });
+                btn.addEventListener('click', ()=>{ move(...btnMap[id]); });
+            }
+        }
+    }
+
+    window.onload = init;
+</script>
+</body>
+</html>
